@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Laxity7\Money;
 
 use Laxity7\Money\Currencies\AggregateCurrencies;
+use Laxity7\Money\Currencies\BundledCurrencies;
 
 final class MoneyConfig
 {
@@ -40,8 +41,8 @@ final class MoneyConfig
     {
         if (self::$instance === null) {
             $defaultCurrencies = new AggregateCurrencies(
-                new \Laxity7\Money\Currencies\Currencies(require __DIR__ . '/Currencies/fiatCurrencies.php'),
-                new \Laxity7\Money\Currencies\Currencies(require __DIR__ . '/Currencies/top100cryptoCurrencies.php')
+                new \Laxity7\Money\Currencies\Currencies(BundledCurrencies::fiat()),
+                new \Laxity7\Money\Currencies\Currencies(BundledCurrencies::crypto())
             );
 
             return self::configure($defaultCurrencies, true);

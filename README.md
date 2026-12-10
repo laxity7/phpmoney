@@ -74,6 +74,29 @@ $tenMyCoin = new Money(10.50, 'MyCoin'); // ok
 $tenBtc = new Money(10.50, 'BTC'); // throws \Laxity7\Money\Exceptions\UnacceptableCurrencyException
 ```
 
+Bundled currency lists:
+
+The fiat (ISO 4217) and top-100 crypto lists the default registry is built from are available as plain
+data, keyed by code, in the shape the `Currencies` constructor takes. Use them to build your own registry,
+for example with another scale for every coin:
+
+```php
+use Laxity7\Money\Currencies\AggregateCurrencies;
+use Laxity7\Money\Currencies\BundledCurrencies;
+use Laxity7\Money\Currencies\Currencies;
+use Laxity7\Money\MoneyConfig;
+
+BundledCurrencies::fiat()['EUR']; // ['name' => 'Euro', 'symbol' => 'EUR', 'scale' => 2]
+BundledCurrencies::crypto()['BTC']; // ['name' => 'Bitcoin', 'symbol' => 'BTC', 'scale' => 8]
+
+MoneyConfig::configure(
+    new AggregateCurrencies(
+        new Currencies(BundledCurrencies::fiat()),
+        new Currencies(array_map(static fn(array $c): array => ['scale' => 10] + $c, BundledCurrencies::crypto())),
+    )
+);
+```
+
 Currency identity:
 
 A currency is its code and its scale. The same code counted at another number of decimals is a different
