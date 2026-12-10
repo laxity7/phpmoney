@@ -79,10 +79,15 @@ class Currency implements \JsonSerializable, \Stringable
 
     /**
      * Checks whether this currency is the same as another.
+     *
+     * A currency is its code and its number of decimal places: the same code counted at another scale
+     * (e.g. EUR with 2 decimals and EUR from a registry with 4) is a different currency, because amounts
+     * of the two cannot be added or compared without rounding one of them. The name is a label and does
+     * not count. A code that neither registry knows has no scale; two such currencies are equal by code.
      */
     final public function equals(self $other): bool
     {
-        return $this->code === $other->code;
+        return $this->code === $other->code && $this->findDecimalCount() === $other->findDecimalCount();
     }
 
     final public function __toString(): string
@@ -93,5 +98,17 @@ class Currency implements \JsonSerializable, \Stringable
     final public function jsonSerialize(): string
     {
         return $this->code;
+    }
+
+    /**
+     * @return int<0, 14>|null Null when the registry does not know the code.
+     */
+    private function findDecimalCount(): ?int
+    {
+        if (!$this->isAcceptable()) {
+            return null;
+        }
+
+        return $this->getDecimalCount();
     }
 }

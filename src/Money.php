@@ -67,11 +67,15 @@ class Money implements JsonSerializable, Stringable
     }
 
     /**
-     * Checks if the currency of two objects is the same.
+     * Checks if the currency of two objects is the same: the same code at the same number of decimals.
+     *
+     * EUR with 2 decimals and EUR from a registry with 4 decimals are different currencies, so every
+     * operation between them throws instead of cutting the amount at the other scale. Same rule as
+     * Currency::equals(); the scale is the one fixed when the object was created.
      */
     final public function isSameCurrency(self $other): bool
     {
-        return $this->currency->equals($other->currency);
+        return $this->scale === $other->scale && $this->currency->getCode() === $other->currency->getCode();
     }
 
     /**
@@ -424,7 +428,13 @@ class Money implements JsonSerializable, Stringable
     private function assertSameCurrency(self $other): void
     {
         if (!$this->isSameCurrency($other)) {
-            throw new InvalidArgumentException('Currencies must match.');
+            throw new InvalidArgumentException(sprintf(
+                'Currencies must match: %s with %d decimals and %s with %d decimals.',
+                $this->currency->getCode(),
+                $this->scale,
+                $other->currency->getCode(),
+                $other->scale
+            ));
         }
     }
 

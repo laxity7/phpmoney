@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Laxity7\Money\Test;
 
+use Laxity7\Money\Currencies\Currencies;
 use Laxity7\Money\Currency;
 use Laxity7\Money\Exceptions\UnacceptableCurrencyException;
 use Laxity7\Money\Exceptions\UnknownCurrencyException;
@@ -88,5 +89,51 @@ final class CurrencyTest extends TestCase
     {
         $currency = new Currency('USD');
         self::assertEquals('US Dollar', $currency->getName());
+    }
+
+    public function testEqualsReturnsFalseWhenScaleDiffers(): void
+    {
+        $two = new Currency('EUR', self::registry('EUR', 2));
+        $four = new Currency('EUR', self::registry('EUR', 4));
+
+        self::assertFalse($two->equals($four));
+        self::assertFalse($four->equals($two));
+        self::assertFalse((new Currency('EUR'))->equals($four));
+        self::assertFalse($four->equals(new Currency('EUR')));
+    }
+
+    public function testEqualsReturnsTrueForSameCodeAndScaleFromDifferentRegistries(): void
+    {
+        $global = new Currency('EUR');
+        $explicit = new Currency('EUR', new Currencies([['name' => 'Another label', 'symbol' => 'EUR', 'scale' => 2]]));
+
+        self::assertTrue($global->equals($explicit));
+        self::assertTrue($explicit->equals($global));
+    }
+
+    public function testEqualsComparesCodeOfCurrenciesTheRegistryDoesNotKnow(): void
+    {
+        $registry = self::registry('EUR', 2);
+
+        self::assertTrue((new Currency('XYZ', $registry))->equals(new Currency('XYZ', $registry)));
+        self::assertFalse((new Currency('XYZ', $registry))->equals(new Currency('ABC', $registry)));
+    }
+
+    public function testEqualsReturnsFalseWhenOnlyOneRegistryKnowsTheCode(): void
+    {
+        $known = new Currency('EUR', self::registry('EUR', 2));
+        $unknown = new Currency('EUR', self::registry('USD', 2));
+
+        self::assertFalse($known->equals($unknown));
+        self::assertFalse($unknown->equals($known));
+    }
+
+    /**
+     * @param non-empty-string $code
+     * @param int<0, 14> $scale
+     */
+    private static function registry(string $code, int $scale): Currencies
+    {
+        return new Currencies([['name' => $code, 'symbol' => $code, 'scale' => $scale]]);
     }
 }

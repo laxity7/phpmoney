@@ -74,6 +74,25 @@ $tenMyCoin = new Money(10.50, 'MyCoin'); // ok
 $tenBtc = new Money(10.50, 'BTC'); // throws \Laxity7\Money\Exceptions\UnacceptableCurrencyException
 ```
 
+Currency identity:
+
+A currency is its code and its scale. The same code counted at another number of decimals is a different
+currency: `Currency::equals()` and `Money::isSameCurrency()` return `false`, and every operation between
+the two (`add`, `subtract`, `isEquals`, `isGreaterThan`, ...) throws
+`\Laxity7\Money\Exceptions\InvalidArgumentException` instead of cutting one amount to the other's scale.
+The currency name does not count.
+
+```php
+use Laxity7\Money\Currencies\Currencies;
+use Laxity7\Money\Currency;
+use Laxity7\Money\Money;
+
+$eur4 = new Currency('EUR', new Currencies([['name' => 'Euro', 'symbol' => 'EUR', 'scale' => 4]]));
+
+(new Money('1.00', 'EUR'))->add(new Money('1.0050', $eur4)); // throws InvalidArgumentException
+(new Money('1.00', 'EUR'))->isSameCurrency(new Money('1.0050', $eur4)); // false
+```
+
 Rounding:
 
 An amount with more decimals than the currency scale is rounded on creation, and the results of
