@@ -14,7 +14,7 @@ use Stringable;
  * Allows performing arithmetic operations with money.
  * Supports comparison operations.
  * Supports up to 14 decimal places; numbers resulting from operations with more decimals are rounded.
- * Supports rounding up and down.
+ * Supports rounding half up, half down and down (toward zero).
  *
  * The class does not allow operations with different currencies.
  *
@@ -39,6 +39,8 @@ class Money implements JsonSerializable, Stringable
 {
     public const ROUND_HALF_UP = PHP_ROUND_HALF_UP;
     public const ROUND_HALF_DOWN = PHP_ROUND_HALF_DOWN;
+    /** Cuts the value to the currency scale toward zero, whatever the dropped tail is (truncation). */
+    public const ROUND_DOWN = 5;
     private const SCALE = PHP_FLOAT_DIG - 1;
 
     /** @var numeric-string */
@@ -51,12 +53,17 @@ class Money implements JsonSerializable, Stringable
      * @param int|float|numeric-string $amount Amount of money. For large or precision-critical values pass a numeric string to avoid float precision loss.
      * @param non-empty-string|Currency $currency Currency code or Currency object
      * @param Currencies<int, Currency>|null $currencies Currency registry. When null, uses the global MoneyConfig registry.
+     * @param self::ROUND_HALF_UP|self::ROUND_HALF_DOWN|self::ROUND_DOWN $roundingMode How an amount with more decimals than the currency scale is rounded
      */
-    final public function __construct(int|float|string $amount, string|Currency $currency, ?Currencies $currencies = null)
-    {
+    final public function __construct(
+        int|float|string $amount,
+        string|Currency $currency,
+        ?Currencies $currencies = null,
+        int $roundingMode = self::ROUND_HALF_UP
+    ) {
         $this->currency = $currency instanceof Currency ? $currency : new Currency($currency, $currencies);
         $this->scale = $this->currency->getDecimalCount();
-        $this->amount = $this->format($amount);
+        $this->amount = $this->format($amount, null, $roundingMode);
     }
 
     /**
@@ -187,7 +194,7 @@ class Money implements JsonSerializable, Stringable
      * Multiply the current object by the multiplier.
      *
      * @param int|float|numeric-string $multiplier Multiplier
-     * @param self::ROUND_HALF_UP|self::ROUND_HALF_DOWN $roundingMode Rounding mode
+     * @param self::ROUND_HALF_UP|self::ROUND_HALF_DOWN|self::ROUND_DOWN $roundingMode Rounding mode
      */
     final public function multiply(int|float|string $multiplier, int $roundingMode = self::ROUND_HALF_UP): self
     {
@@ -204,7 +211,7 @@ class Money implements JsonSerializable, Stringable
      * Divide the current object by the divisor.
      *
      * @param int|float|numeric-string $divisor Divisor
-     * @param self::ROUND_HALF_UP|self::ROUND_HALF_DOWN $roundingMode Rounding mode
+     * @param self::ROUND_HALF_UP|self::ROUND_HALF_DOWN|self::ROUND_DOWN $roundingMode Rounding mode
      *
      * @throws InvalidArgumentException if divisor is zero
      */
@@ -446,34 +453,50 @@ class Money implements JsonSerializable, Stringable
      * Rounds a numeric string to the currency scale using the given mode (BCMath-safe, no float cast).
      *
      * Rounding is decided on the whole dropped tail: the value is compared with an exact half of one unit
-     * at the target scale. Both modes round to the nearest unit; they differ only on an exact half:
+     * at the target scale. The half modes round to the nearest unit; they differ only on an exact half:
      * ROUND_HALF_UP rounds away from zero, ROUND_HALF_DOWN rounds toward zero (symmetric for negatives).
+     * ROUND_DOWN always cuts toward zero.
      *
      * @param numeric-string $value
-     * @param self::ROUND_HALF_UP|self::ROUND_HALF_DOWN $roundingMode
+     * @param self::ROUND_HALF_UP|self::ROUND_HALF_DOWN|self::ROUND_DOWN $roundingMode
      * @return numeric-string
      */
     private function round(string $value, int $roundingMode): string
     {
-        $valueScale = max($this->fractionLength($value), $this->scale + 1);
+        return $this->roundToScale($value, $this->scale, $roundingMode);
+    }
+
+    /**
+     * @param numeric-string $value
+     * @param self::ROUND_HALF_UP|self::ROUND_HALF_DOWN|self::ROUND_DOWN $roundingMode
+     * @return numeric-string
+     */
+    private function roundToScale(string $value, int $scale, int $roundingMode): string
+    {
+        $valueScale = max($this->fractionLength($value), $scale + 1);
 
         // Truncate toward zero at the target scale; the remainder is the part beyond it.
-        $truncated = bcadd($value, '0', $this->scale);
+        $truncated = bcadd($value, '0', $scale);
+
+        if ($roundingMode === self::ROUND_DOWN) {
+            return $truncated;
+        }
+
         $remainder = bcsub($value, $truncated, $valueScale);
 
         // Half of one unit at the target scale (e.g. "0.005" for scale 2, "0.5" for scale 0).
         /** @var numeric-string $half */
-        $half = '0.' . str_repeat('0', $this->scale) . '5'; // @phpstan-ignore varTag.nativeType
+        $half = '0.' . str_repeat('0', $scale) . '5'; // @phpstan-ignore varTag.nativeType
 
         $cmp = bccomp(ltrim($remainder, '-'), $half, $valueScale);
         $roundAwayFromZero = $cmp === 1 || ($cmp === 0 && $roundingMode === self::ROUND_HALF_UP);
 
         if ($roundAwayFromZero) {
             /** @var numeric-string $unit */
-            $unit = $this->scale === 0 ? '1' : '0.' . str_repeat('0', $this->scale - 1) . '1'; // @phpstan-ignore varTag.nativeType
+            $unit = $scale === 0 ? '1' : '0.' . str_repeat('0', $scale - 1) . '1'; // @phpstan-ignore varTag.nativeType
             $truncated = $value[0] === '-'
-                ? bcsub($truncated, $unit, $this->scale)
-                : bcadd($truncated, $unit, $this->scale);
+                ? bcsub($truncated, $unit, $scale)
+                : bcadd($truncated, $unit, $scale);
         }
 
         /** @var numeric-string */
@@ -528,11 +551,13 @@ class Money implements JsonSerializable, Stringable
      *
      * String inputs are handled via BCMath to preserve arbitrary precision.
      * Int/float inputs use number_format (float precision is inherent to the type).
+     * A mode other than ROUND_HALF_UP is applied to the float printed with the working precision.
      *
      * @param int|float|numeric-string $amount
+     * @param self::ROUND_HALF_UP|self::ROUND_HALF_DOWN|self::ROUND_DOWN $roundingMode
      * @return numeric-string
      */
-    private function format(int|float|string $amount, ?int $scale = null): string
+    private function format(int|float|string $amount, ?int $scale = null, int $roundingMode = self::ROUND_HALF_UP): string
     {
         $scale ??= $this->scale;
 
@@ -556,7 +581,16 @@ class Money implements JsonSerializable, Stringable
                 $amount = $this->expandExponent($amount);
             }
 
-            return $this->bcRound($amount, $scale);
+            return $roundingMode === self::ROUND_HALF_UP
+                ? $this->bcRound($amount, $scale)
+                : $this->roundToScale($amount, $scale, $roundingMode);
+        }
+
+        if ($roundingMode !== self::ROUND_HALF_UP) {
+            $printed = number_format($amount, max($scale, self::SCALE), '.', '');
+
+            /** @var numeric-string $printed */
+            return $this->roundToScale($printed, $scale, $roundingMode);
         }
 
         $formatted = number_format($amount, $scale, '.', '');

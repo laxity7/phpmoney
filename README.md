@@ -74,6 +74,23 @@ $tenMyCoin = new Money(10.50, 'MyCoin'); // ok
 $tenBtc = new Money(10.50, 'BTC'); // throws \Laxity7\Money\Exceptions\UnacceptableCurrencyException
 ```
 
+Rounding:
+
+An amount with more decimals than the currency scale is rounded on creation, and the results of
+`multiply()` and `divide()` are rounded to the currency scale. The mode decides how:
+
+- `Money::ROUND_HALF_UP` (default) — to the nearest unit, an exact half away from zero: `1.005` → `1.01`, `-1.005` → `-1.01`;
+- `Money::ROUND_HALF_DOWN` — to the nearest unit, an exact half toward zero: `1.005` → `1.00`;
+- `Money::ROUND_DOWN` — always toward zero (truncation): `1.009` → `1.00`, `-1.009` → `-1.00`.
+
+```php
+use Laxity7\Money\Money;
+
+echo (new Money('10.009', 'EUR'))->getAmount(); // 10.01
+echo (new Money('10.009', 'EUR', roundingMode: Money::ROUND_DOWN))->getAmount(); // 10
+echo (new Money('20', 'EUR'))->divide(3, Money::ROUND_DOWN)->getAmount(); // 6.66
+```
+
 ## License
 
 The MIT License (MIT). Please see [License File](LICENSE) for more information.
