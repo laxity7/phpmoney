@@ -278,7 +278,8 @@ class Money implements JsonSerializable, Stringable
     /**
      * Distributes the amount according to the given ratios without losing a minimum unit.
      *
-     * The remainder (if any) is assigned one minimum unit at a time to the first parts.
+     * The remainder (if any) is assigned one minimum unit at a time to the first parts with a positive ratio.
+     * A part with ratio 0 is always exactly zero.
      * The sum of the returned parts always equals the original amount.
      *
      * Example: allocate(1, 1, 1) on $10.00 USD → [$3.34, $3.33, $3.33]
@@ -328,11 +329,14 @@ class Money implements JsonSerializable, Stringable
 
         $remainder = bcsub($this->amount, $allocated, $this->scale);
         $direction = $isNegative ? -1 : 1;
-        $count = count($shares);
+        // a part with ratio 0 must stay exactly zero, so only parts with a positive ratio take the remainder
+        $recipients = array_keys(array_filter($ratios, static fn(int $ratio): bool => $ratio > 0));
+        $count = count($recipients);
         $i = 0;
 
         while (bccomp($remainder, '0', $this->scale) === $direction) {
-            $shares[$i % $count] = bcadd($shares[$i % $count], $signedUnit, $this->scale);
+            $index = $recipients[$i % $count];
+            $shares[$index] = bcadd($shares[$index], $signedUnit, $this->scale);
             $remainder = bcsub($remainder, $signedUnit, $this->scale);
             $i++;
         }
