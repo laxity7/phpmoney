@@ -15,10 +15,13 @@ use Traversable;
  */
 final class Currencies implements \Laxity7\Money\Currencies
 {
-    /** @var array<non-empty-string, array{name: non-empty-string, symbol: non-empty-string, scale: int<0, 14>}> */
+    /** The most decimal places a currency may have. */
+    public const MAX_SCALE = 30;
+
+    /** @var array<non-empty-string, array{name: non-empty-string, symbol: non-empty-string, scale: int<0, 30>}> */
     private readonly array $currencies;
 
-    /** @param array{name: non-empty-string, symbol: non-empty-string, scale: int<0, 14>}[] $currencies */
+    /** @param array{name: non-empty-string, symbol: non-empty-string, scale: int<0, 30>}[] $currencies */
     public function __construct(array $currencies)
     {
         if (count($currencies) === 0) {
@@ -33,8 +36,8 @@ final class Currencies implements \Laxity7\Money\Currencies
             if ($currency['scale'] < 0) {
                 throw new InvalidArgumentException('Currency scale must not be negative.');
             }
-            if ($currency['scale'] >= PHP_FLOAT_DIG) {
-                throw new InvalidArgumentException('Currency scale is too large. Maximum is ' . (PHP_FLOAT_DIG - 1));
+            if ($currency['scale'] > self::MAX_SCALE) {
+                throw new InvalidArgumentException('Currency scale is too large. Maximum is ' . self::MAX_SCALE);
             }
 
             $list[$currency['symbol']] = $currency;

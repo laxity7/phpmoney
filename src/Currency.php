@@ -70,7 +70,7 @@ class Currency implements \JsonSerializable, \Stringable
     /**
      * Returns the number of decimal places for this currency.
      *
-     * @return int<0, 14>
+     * @return int<0, 30>
      */
     final public function getDecimalCount(): int
     {
@@ -101,7 +101,7 @@ class Currency implements \JsonSerializable, \Stringable
     }
 
     /**
-     * @return int<0, 14>|null Null when the registry does not know the code.
+     * @return int<0, 30>|null Null when the registry does not know the code.
      */
     private function findDecimalCount(): ?int
     {

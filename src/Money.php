@@ -13,7 +13,7 @@ use Stringable;
  *
  * Allows performing arithmetic operations with money.
  * Supports comparison operations.
- * Supports up to 14 decimal places; numbers resulting from operations with more decimals are rounded.
+ * Supports up to Currencies::MAX_SCALE decimal places; numbers resulting from operations with more decimals are rounded.
  * Supports rounding half up, half down and down (toward zero).
  *
  * The class does not allow operations with different currencies.
@@ -41,12 +41,13 @@ class Money implements JsonSerializable, Stringable
     public const ROUND_HALF_DOWN = PHP_ROUND_HALF_DOWN;
     /** Cuts the value to the currency scale toward zero, whatever the dropped tail is (truncation). */
     public const ROUND_DOWN = 5;
-    private const SCALE = PHP_FLOAT_DIG - 1;
+    /** A float is written with the fewest significant digits that read back as the same float, at most these. */
+    private const FLOAT_ROUND_TRIP_DIGITS = 17;
 
     /** @var numeric-string */
     private readonly string $amount;
     private readonly Currency $currency;
-    /** @var int<0, 14> */
+    /** @var int<0, 30> */
     private readonly int $scale;
 
     /**
@@ -202,10 +203,10 @@ class Money implements JsonSerializable, Stringable
      */
     final public function multiply(int|float|string $multiplier, int $roundingMode = self::ROUND_HALF_UP): self
     {
-        $formattedMultiplier = $this->format($multiplier, max($this->scale, self::SCALE));
-        // Exact product: rounding must see every digit, otherwise a tail beyond the working scale
-        // can turn "just above half" into an exact half.
-        $value = bcmul($this->amount, $formattedMultiplier, $this->scale + $this->fractionLength($formattedMultiplier));
+        $exactMultiplier = $this->plainNumber($multiplier);
+        // Exact product of every digit given: a multiplier rounded first could turn a product just
+        // below half a unit into an exact half.
+        $value = bcmul($this->amount, $exactMultiplier, $this->scale + $this->fractionLength($exactMultiplier));
         $value = $this->round($value, $roundingMode);
 
         return $this->newInstance($value);
@@ -221,15 +222,15 @@ class Money implements JsonSerializable, Stringable
      */
     final public function divide(int|float|string $divisor, int $roundingMode = self::ROUND_HALF_UP): self
     {
-        $scale = max($this->scale, self::SCALE);
-        $formattedDivisor = $this->format($divisor, $scale);
+        // Every digit given takes part: a divisor rounded first could become zero or an exact factor.
+        $exactDivisor = $this->plainNumber($divisor);
 
-        if (bccomp($formattedDivisor, '0', $scale) === 0) {
+        if (bccomp($exactDivisor, '0', $this->fractionLength($exactDivisor)) === 0) {
             throw new InvalidArgumentException('Division by zero.');
         }
 
-        $value = bcdiv($this->amount, $formattedDivisor, $this->scale + 1);
-        $value = $this->markInexactQuotient($value, $formattedDivisor);
+        $value = bcdiv($this->amount, $exactDivisor, $this->scale + 1);
+        $value = $this->markInexactQuotient($value, $exactDivisor);
         $value = $this->round($value, $roundingMode);
 
         return $this->newInstance($value);
@@ -561,11 +562,7 @@ class Money implements JsonSerializable, Stringable
     }
 
     /**
-     * Formats a value to a numeric string with the given scale.
-     *
-     * String inputs are handled via BCMath to preserve arbitrary precision.
-     * Int/float inputs use number_format (float precision is inherent to the type).
-     * A mode other than ROUND_HALF_UP is applied to the float printed with the working precision.
+     * Formats a value to a numeric string with the given scale, rounded once from every digit given.
      *
      * @param int|float|numeric-string $amount
      * @param self::ROUND_HALF_UP|self::ROUND_HALF_DOWN|self::ROUND_DOWN $roundingMode
@@ -574,43 +571,57 @@ class Money implements JsonSerializable, Stringable
     private function format(int|float|string $amount, ?int $scale = null, int $roundingMode = self::ROUND_HALF_UP): string
     {
         $scale ??= $this->scale;
+        $number = $this->plainNumber($amount);
 
-        // Integers are converted losslessly; a float cast would corrupt values above 2^53.
-        if (is_int($amount)) {
-            $amount = (string)$amount;
+        return $roundingMode === self::ROUND_HALF_UP
+            ? $this->bcRound($number, $scale)
+            : $this->roundToScale($number, $scale, $roundingMode);
+    }
+
+    /**
+     * The value as a plain decimal string with every digit it carries: an integer losslessly (a float
+     * cast would corrupt values above 2^53), a float in the fewest digits that read back as it, so no
+     * binary noise reaches a large scale, and a numeric string as written.
+     *
+     * @param int|float|numeric-string $value
+     * @return numeric-string
+     */
+    private function plainNumber(int|float|string $value): string
+    {
+        if (is_int($value)) {
+            return (string)$value;
         }
 
-        if (is_float($amount) && !is_finite($amount)) {
-            throw new InvalidArgumentException('Amount must be a finite number.');
-        }
-
-        if (is_string($amount)) {
-            $amount = trim($amount);
-            if (!is_numeric($amount)) {
-                throw new InvalidArgumentException('Amount must be numeric.');
+        if (is_float($value)) {
+            if (!is_finite($value)) {
+                throw new InvalidArgumentException('Amount must be a finite number.');
             }
 
-            // Handle scientific notation in string form (e.g., "1.5E+10") without a float round trip
-            if (stripos($amount, 'e') !== false) {
-                $amount = $this->expandExponent($amount);
+            return $this->expandExponent($this->shortestFloat($value));
+        }
+
+        $value = trim($value);
+        if (!is_numeric($value)) {
+            throw new InvalidArgumentException('Amount must be numeric.');
+        }
+
+        // Scientific notation in string form (e.g., "1.5E+10") is expanded without a float round trip.
+        return stripos($value, 'e') !== false ? $this->expandExponent($value) : $value;
+    }
+
+    /** @return numeric-string the float in scientific notation with the fewest digits that read back as it */
+    private function shortestFloat(float $value): string
+    {
+        for ($digits = 1; $digits < self::FLOAT_ROUND_TRIP_DIGITS; $digits++) {
+            $printed = sprintf('%.' . ($digits - 1) . 'e', $value);
+            if ((float)$printed === $value) {
+                /** @var numeric-string */
+                return $printed;
             }
-
-            return $roundingMode === self::ROUND_HALF_UP
-                ? $this->bcRound($amount, $scale)
-                : $this->roundToScale($amount, $scale, $roundingMode);
         }
 
-        if ($roundingMode !== self::ROUND_HALF_UP) {
-            $printed = number_format($amount, max($scale, self::SCALE), '.', '');
-
-            /** @var numeric-string $printed */
-            return $this->roundToScale($printed, $scale, $roundingMode);
-        }
-
-        $formatted = number_format($amount, $scale, '.', '');
-
-        /** @var numeric-string $formatted */
-        return $formatted;
+        /** @var numeric-string */
+        return sprintf('%.' . (self::FLOAT_ROUND_TRIP_DIGITS - 1) . 'e', $value);
     }
 
     /**

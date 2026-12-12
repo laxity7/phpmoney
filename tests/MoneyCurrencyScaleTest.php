@@ -206,7 +206,7 @@ final class MoneyCurrencyScaleTest extends TestCase
 
     /**
      * @param numeric-string $amount
-     * @param int<0, 14> $scale
+     * @param int<0, 30> $scale
      */
     private static function eur(string $amount, int $scale): Money
     {

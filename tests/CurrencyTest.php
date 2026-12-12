@@ -130,7 +130,7 @@ final class CurrencyTest extends TestCase
 
     /**
      * @param non-empty-string $code
-     * @param int<0, 14> $scale
+     * @param int<0, 30> $scale
      */
     private static function registry(string $code, int $scale): Currencies
     {

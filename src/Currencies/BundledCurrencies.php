@@ -20,22 +20,22 @@ final class BundledCurrencies
     /**
      * ISO 4217 fiat currencies with their number of decimal places.
      *
-     * @return array<non-empty-string, array{name: non-empty-string, symbol: non-empty-string, scale: int<0, 14>}>
+     * @return array<non-empty-string, array{name: non-empty-string, symbol: non-empty-string, scale: int<0, 30>}>
      */
     public static function fiat(): array
     {
-        /** @var array<non-empty-string, array{name: non-empty-string, symbol: non-empty-string, scale: int<0, 14>}> */
+        /** @var array<non-empty-string, array{name: non-empty-string, symbol: non-empty-string, scale: int<0, 30>}> */
         return require __DIR__ . '/fiatCurrencies.php';
     }
 
     /**
      * The top 100 cryptocurrencies by market capitalisation, with 8 decimal places each.
      *
-     * @return array<non-empty-string, array{name: non-empty-string, symbol: non-empty-string, scale: int<0, 14>}>
+     * @return array<non-empty-string, array{name: non-empty-string, symbol: non-empty-string, scale: int<0, 30>}>
      */
     public static function crypto(): array
     {
-        /** @var array<non-empty-string, array{name: non-empty-string, symbol: non-empty-string, scale: int<0, 14>}> */
+        /** @var array<non-empty-string, array{name: non-empty-string, symbol: non-empty-string, scale: int<0, 30>}> */
         return require __DIR__ . '/top100cryptoCurrencies.php';
     }
 }

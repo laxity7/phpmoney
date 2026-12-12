@@ -22,7 +22,7 @@ interface Currencies extends IteratorAggregate
 
     /**
      * Returns the subunit for a currency.
-     * @return int<0, 14>
+     * @return int<0, 30>
      * @throws UnknownCurrencyException
      */
     public function getDecimalCount(Currency $currency): int;

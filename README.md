@@ -58,7 +58,7 @@ use Laxity7\Money\MoneyConfig;
 use Laxity7\Money\Currencies\Currencies;
 
 // You can configure your own currencies only once. You can't change it later.
-// Scale is the number of decimal places in the currency (e.g. 2 for USD, 8 for BTC). Max is 14.
+// Scale is the number of decimal places in the currency (e.g. 2 for USD, 8 for BTC). Max is 30.
 MoneyConfig::configure(
     new Currencies([
         ['name' => 'US Dollar', 'symbol' => 'USD', 'scale' => 2],
@@ -119,7 +119,8 @@ $eur4 = new Currency('EUR', new Currencies([['name' => 'Euro', 'symbol' => 'EUR'
 Rounding:
 
 An amount with more decimals than the currency scale is rounded on creation, and the results of
-`multiply()` and `divide()` are rounded to the currency scale. The mode decides how:
+`multiply()` and `divide()` are rounded to the currency scale. The multiplier and the divisor take
+part with every digit given, and the result is rounded once. The mode decides how:
 
 - `Money::ROUND_HALF_UP` (default) — to the nearest unit, an exact half away from zero: `1.005` → `1.01`, `-1.005` → `-1.01`;
 - `Money::ROUND_HALF_DOWN` — to the nearest unit, an exact half toward zero: `1.005` → `1.00`;
