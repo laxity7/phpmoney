@@ -203,11 +203,7 @@ class Money implements JsonSerializable, Stringable
      */
     final public function multiply(int|float|string $multiplier, int $roundingMode = self::ROUND_HALF_UP): self
     {
-        $exactMultiplier = $this->plainNumber($multiplier);
-        // Exact product of every digit given: a multiplier rounded first could turn a product just
-        // below half a unit into an exact half.
-        $value = bcmul($this->amount, $exactMultiplier, $this->scale + $this->fractionLength($exactMultiplier));
-        $value = $this->round($value, $roundingMode);
+        $value = $this->round($this->exactProduct($multiplier), $roundingMode);
 
         return $this->newInstance($value);
     }
@@ -222,16 +218,31 @@ class Money implements JsonSerializable, Stringable
      */
     final public function divide(int|float|string $divisor, int $roundingMode = self::ROUND_HALF_UP): self
     {
-        // Every digit given takes part: a divisor rounded first could become zero or an exact factor.
-        $exactDivisor = $this->plainNumber($divisor);
+        $value = $this->round($this->roundableQuotient($this->amount, $divisor), $roundingMode);
 
-        if (bccomp($exactDivisor, '0', $this->fractionLength($exactDivisor)) === 0) {
-            throw new InvalidArgumentException('Division by zero.');
-        }
+        return $this->newInstance($value);
+    }
 
-        $value = bcdiv($this->amount, $exactDivisor, $this->scale + 1);
-        $value = $this->markInexactQuotient($value, $exactDivisor);
-        $value = $this->round($value, $roundingMode);
+    /**
+     * Multiply the current object by the multiplier and divide by the divisor, rounding once.
+     *
+     * The product keeps every digit, however many decimals the factors carry, and only the quotient is
+     * rounded to the currency scale. Chaining multiply() and divide() rounds the product first, which
+     * can move the result across a half: 0.00000001 BTC × 0.50000000000000000000000000005
+     * ÷ 1.0000000000000000000000000001 is exactly half a satoshi.
+     *
+     * @param int|float|numeric-string $multiplier Multiplier
+     * @param int|float|numeric-string $divisor Divisor
+     * @param self::ROUND_HALF_UP|self::ROUND_HALF_DOWN|self::ROUND_DOWN $roundingMode Rounding mode
+     *
+     * @throws InvalidArgumentException if divisor is zero
+     */
+    final public function multiplyAndDivide(
+        int|float|string $multiplier,
+        int|float|string $divisor,
+        int $roundingMode = self::ROUND_HALF_UP
+    ): self {
+        $value = $this->round($this->roundableQuotient($this->exactProduct($multiplier), $divisor), $roundingMode);
 
         return $this->newInstance($value);
     }
@@ -519,20 +530,61 @@ class Money implements JsonSerializable, Stringable
     }
 
     /**
+     * The amount times the multiplier with every digit of both: a multiplier rounded first could turn a
+     * product just below half a unit into an exact half.
+     *
+     * @param int|float|numeric-string $multiplier
+     * @return numeric-string
+     */
+    private function exactProduct(int|float|string $multiplier): string
+    {
+        $exactMultiplier = $this->plainNumber($multiplier);
+
+        return bcmul($this->amount, $exactMultiplier, $this->scale + $this->fractionLength($exactMultiplier));
+    }
+
+    /**
+     * The quotient cut at scale+1 digits, with a sticky digit past them when the division is not exact,
+     * so that rounding it to the scale gives the exact quotient's result.
+     *
+     * Every digit of the divisor takes part: a divisor rounded first could become zero or an exact factor.
+     *
+     * @param numeric-string $dividend
+     * @param int|float|numeric-string $divisor
+     * @return numeric-string
+     *
+     * @throws InvalidArgumentException if divisor is zero
+     */
+    private function roundableQuotient(string $dividend, int|float|string $divisor): string
+    {
+        $exactDivisor = $this->plainNumber($divisor);
+
+        if (bccomp($exactDivisor, '0', $this->fractionLength($exactDivisor)) === 0) {
+            throw new InvalidArgumentException('Division by zero.');
+        }
+
+        $quotient = bcdiv($dividend, $exactDivisor, $this->scale + 1);
+
+        return $this->markInexactQuotient($quotient, $dividend, $exactDivisor);
+    }
+
+    /**
      * bcdiv() truncates, so a quotient cut at scale+1 digits may look like an exact half while the real
      * quotient is slightly larger in magnitude. If the division is not exact, appends a sticky digit
      * one place further so the tail is never mistaken for zero.
      *
      * @param numeric-string $quotient Quotient truncated at scale+1 digits
+     * @param numeric-string $dividend
      * @param numeric-string $divisor
      * @return numeric-string
      */
-    private function markInexactQuotient(string $quotient, string $divisor): string
+    private function markInexactQuotient(string $quotient, string $dividend, string $divisor): string
     {
-        $checkScale = $this->scale + 1 + $this->fractionLength($divisor);
+        // A dividend with more decimals than the restored product would be cut by a narrower comparison.
+        $checkScale = max($this->scale + 1 + $this->fractionLength($divisor), $this->fractionLength($dividend));
         $restored = bcmul($quotient, $divisor, $checkScale);
 
-        if (bccomp($restored, $this->amount, $checkScale) === 0) {
+        if (bccomp($restored, $dividend, $checkScale) === 0) {
             return $quotient;
         }
 
@@ -541,17 +593,18 @@ class Money implements JsonSerializable, Stringable
         $sticky = '0.' . str_repeat('0', $this->scale + 1) . '1'; // @phpstan-ignore varTag.nativeType
 
         /** @var numeric-string */
-        return $this->isSignDifferent($divisor)
+        return $this->isSignDifferent($dividend, $divisor)
             ? bcsub($quotient, $sticky, $this->scale + 2)
             : bcadd($quotient, $sticky, $this->scale + 2);
     }
 
     /**
+     * @param numeric-string $dividend
      * @param numeric-string $divisor
      */
-    private function isSignDifferent(string $divisor): bool
+    private function isSignDifferent(string $dividend, string $divisor): bool
     {
-        return $divisor[0] === '-' xor $this->amount[0] === '-';
+        return $divisor[0] === '-' xor $dividend[0] === '-';
     }
 
     private function fractionLength(string $number): int

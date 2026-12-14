@@ -119,8 +119,8 @@ $eur4 = new Currency('EUR', new Currencies([['name' => 'Euro', 'symbol' => 'EUR'
 Rounding:
 
 An amount with more decimals than the currency scale is rounded on creation, and the results of
-`multiply()` and `divide()` are rounded to the currency scale. The multiplier and the divisor take
-part with every digit given, and the result is rounded once. The mode decides how:
+`multiply()`, `divide()` and `multiplyAndDivide()` are rounded to the currency scale. The multiplier
+and the divisor take part with every digit given, and the result is rounded once. The mode decides how:
 
 - `Money::ROUND_HALF_UP` (default) — to the nearest unit, an exact half away from zero: `1.005` → `1.01`, `-1.005` → `-1.01`;
 - `Money::ROUND_HALF_DOWN` — to the nearest unit, an exact half toward zero: `1.005` → `1.00`;
@@ -132,6 +132,22 @@ use Laxity7\Money\Money;
 echo (new Money('10.009', 'EUR'))->getAmount(); // 10.01
 echo (new Money('10.009', 'EUR', roundingMode: Money::ROUND_DOWN))->getAmount(); // 10
 echo (new Money('20', 'EUR'))->divide(3, Money::ROUND_DOWN)->getAmount(); // 6.66
+```
+
+`multiplyAndDivide()` multiplies and divides with a single rounding: the product keeps every digit, and
+only the quotient is rounded. Chaining `multiply()` and `divide()` rounds the product first, which can
+move the result across a half:
+
+```php
+use Laxity7\Money\Money;
+
+$satoshi = new Money('0.00000001', 'BTC');
+$rate = '0.50000000000000000000000000005';
+$divisor = '1.0000000000000000000000000001'; // the exact result is half a satoshi
+
+echo $satoshi->multiply($rate, Money::ROUND_HALF_DOWN)->divide($divisor, Money::ROUND_HALF_DOWN)->getAmount(); // 0.00000001
+echo $satoshi->multiplyAndDivide($rate, $divisor, Money::ROUND_HALF_DOWN)->getAmount(); // 0
+echo (new Money('10', 'EUR'))->multiplyAndDivide(2, 3)->getAmount(); // 6.67
 ```
 
 ## License
